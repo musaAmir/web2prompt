@@ -296,6 +296,8 @@ export function readHtml(
         return;
       }
     }
+    // A lone switch, like "Billed yearly", changes the page and asks nothing.
+    if (!inForm && /^(?:checkbox|radio|range)$/.test(type)) return;
     const form = inForm ?? looseFields;
     if (form.fields.length >= 20) return;
     const wrapper = stack.findLast((element) => element.name === "label") ?? null;

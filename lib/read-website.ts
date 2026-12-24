@@ -100,7 +100,7 @@ async function robotsFor(
 
 /** Reads one more page, or gives null when it adds nothing. */
 async function readMore(
-  { url, label }: PickedPage,
+  { url, label, guessed }: PickedPage,
   start: WebsiteFacts,
   allowed: (address: string) => boolean,
   policy?: AddressPolicy
@@ -119,7 +119,9 @@ async function readMore(
     if (moved && (isHomePage(page.url) || !isTelling(page.url) || !allowed(page.url))) return null;
     const { facts } = readHtml(decodeHtml(page), page.url, page.truncated);
     if (!facts.headline && facts.sections.length === 0) return null;
-    return { url: page.url, label, facts };
+    const headline = facts.headline.replace(/\.$/, "");
+    const better = guessed && headline.length > 1 && headline.length <= 30;
+    return { url: page.url, label: better ? headline : label, facts };
   } catch {
     return null;
   }

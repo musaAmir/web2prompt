@@ -25,6 +25,16 @@ test("picks one page of each telling kind, best first", () => {
   );
 });
 
+test("names a page by its shortest clear link, not by a sentence", () => {
+  assert.deepEqual(
+    picked([
+      ...links("menu", ["/pricing", "Want an account? Sign up free"], ["/pricing", "Pricing & trial"]),
+      ...links("content", ["/how-it-works", "Read more"]),
+    ]),
+    [["/pricing", "Pricing & trial"], ["/how-it-works", "How it works"]]
+  );
+});
+
 test("understands Swedish names and menu pages it doesn't know", () => {
   assert.deepEqual(
     picked(
@@ -110,13 +120,15 @@ const policy: AddressPolicy = {
 };
 const page = (body: string) =>
   `<nav><a href="/">Acme</a><a href="/pricing">Pricing</a><a href="/about">About</a>
-   <a href="/tour">Tour</a><a href="/customers">Customers</a></nav>${body}
+   <a href="/kom-i-gang">Read more about how to start</a><a href="/tour">Tour</a><a href="/customers">Customers</a></nav>${body}
    <h2>Ready to start?</h2>`;
 const SITE: Record<string, string> = {
   "/": page("<h1>Plan your week</h1><h2>Boards</h2>"),
   "/pricing": page(`<h1>Simple prices</h1><p>Pay for what your team really uses.</p><h2>Team plan</h2>
+    <label><input type="checkbox"> Billed yearly</label>
     <form><input name="email" aria-label="Work email"><button>Ask for a quote</button></form>`),
   "/about-us": page("<h1>We are Acme</h1><h2>Our story</h2>"),
+  "/kom-i-gang": page("<h1>Kom i gång.</h1><h2>Första steget</h2>"),
   "/login": page("<h1>Log in</h1>"),
 };
 
@@ -165,10 +177,12 @@ test("reads a pasted page inside a site alone", async () => {
 });
 
 test("stays off pages that the site closes to automatic readers", async () => {
-  robots = { status: 200, body: "User-agent: *\nDisallow: /pricing" };
+  robots = { status: 200, body: "User-agent: *\nDisallow: /pricing\nDisallow: /tour" };
   const some = await readWebsite(`${origin}/`, false, policy);
   assert.equal(some.keptOut, false);
   assert.ok(!hits.includes("/pricing"));
+  // The next page takes its place, named by its own headline.
+  assert.deepEqual(some.pages.map(({ label }) => label), ["About", "Kom i gång"]);
 
   robots = { status: 200, body: "User-agent: *\nDisallow: /" };
   hits = [];

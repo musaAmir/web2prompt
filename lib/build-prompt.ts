@@ -222,7 +222,7 @@ export function websitePrompts(site: Site): Prompts {
           facts.sections.length > 0
             ? "Every section above is there, in that order."
             : "The page does the job described above.",
-          pages.length > 0 ? "Every page under “Other pages” is there, and the menu leads to it." : "",
+          pages.length > 0 ? "Every page under “Other pages” is there, and links lead to it." : "",
           forms.length > 0 ? "The form checks what people type and confirms when it is sent." : "",
           "It reads well at 375 and at 1280 pixels wide.",
           "It builds and runs with no errors.",

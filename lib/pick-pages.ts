@@ -10,6 +10,8 @@ export interface PageLink {
 export interface PickedPage {
   url: string;
   label: string;
+  /** No link named the page, so the label is only a guess from its address. */
+  guessed: boolean;
 }
 
 /**
@@ -90,16 +92,24 @@ export function isTelling(address: string): boolean {
   return !segmentsOf(new URL(address)).some((part) => NOT_TELLING.test(slug(part)));
 }
 
-function labelFor(text: string, lastSegment: string): string {
-  if (text.length > 1 && text.length <= 40 && !VAGUE_LABEL.test(text)) return text;
+/** Short enough to be a page's name, and not a sentence or a "read more". */
+function isName(text: string): boolean {
+  return (
+    text.length > 1 && text.length <= 30 && text.split(/\s+/).length <= 4 &&
+    !/[?!…→:]/.test(text) && !VAGUE_LABEL.test(text)
+  );
+}
+
+/** "how-it-works" to "How it works". */
+function nameFromAddress(lastSegment: string): string {
   const words = slug(lastSegment).replace(/-/g, " ");
   return clean(words.charAt(0).toUpperCase() + words.slice(1), 40);
 }
 
 export function pickPages(links: PageLink[], start: string, max: number): PickedPage[] {
   const startLocale = localeOf(segmentsOf(new URL(start)));
-  const seen = new Set([pageKey(start)]);
-  const candidates: Array<PickedPage & { kind: string; score: number }> = [];
+  const startKey = pageKey(start);
+  const candidates = new Map<string, PickedPage & { kind: string; score: number }>();
 
   // Menu links come first, so a page keeps the name that the menu gives it.
   const order = { menu: 0, content: 1, footer: 2 };
@@ -120,8 +130,15 @@ export function pickPages(links: PageLink[], start: string, max: number): Picked
     if (slugs.some((part) => NOT_TELLING.test(part)) || NOT_TELLING.test(slug(link.text))) continue;
 
     const key = pageKey(link.url);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (key === startKey) continue;
+    const earlier = candidates.get(key);
+    if (earlier) {
+      if (earlier.guessed && isName(link.text)) {
+        earlier.label = link.text;
+        earlier.guessed = false;
+      }
+      continue;
+    }
 
     const names = [slugs[slugs.length - 1], slug(link.text)];
     const known = KINDS.find(({ words }) => names.some((name) => words.test(name)));
@@ -132,18 +149,20 @@ export function pickPages(links: PageLink[], start: string, max: number): Picked
       (link.place === "menu" ? 3 : link.place === "content" ? 1 : 0) -
       (rest.length - 1) * 2;
     url.hash = "";
-    candidates.push({
+    const named = isName(link.text);
+    candidates.set(key, {
       url: url.href,
-      label: labelFor(link.text, last),
+      label: named ? link.text : nameFromAddress(last),
+      guessed: !named,
       kind: known?.kind ?? inside?.kind ?? slugs[0],
       score,
     });
   }
 
   const kinds = new Set<string>();
-  return candidates
+  return [...candidates.values()]
     .sort((a, b) => b.score - a.score)
     .filter(({ kind }) => !kinds.has(kind) && kinds.add(kind))
     .slice(0, max)
-    .map(({ url, label }) => ({ url, label }));
+    .map(({ url, label, guessed }) => ({ url, label, guessed }));
 }
