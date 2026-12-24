@@ -70,6 +70,27 @@ test("keeps sections in order, with smaller headings as points", () => {
   assert.match(facts.sections[1].text, /2,000 neighbors/);
 });
 
+test("tells real buttons and menu links from page controls and logos", () => {
+  const page = readHtml(
+    `<nav><a href="/"><span>Acme</span><span>Tools for teams</span></a>
+       <a href="/plans"><span>Pricing</span><span>See all plans</span></a></nav>
+     <h1>Plan your week.<span>One board for the whole team.</span></h1>
+     <button>Issue</button><button>Next slide</button><button>99.9%</button>
+     <a class="cta" href="/tour">Watch the tour</a><a class="cta" href="/new">Start for free</a>
+     <p>Trusted by banks<sup>1</sup> in many countries around the world</p>
+     <h2>Boards. Everything in one place.</h2>`,
+    "https://acme.test/"
+  ).facts;
+  assert.deepEqual(page.navigation, ["Pricing See all plans"]);
+  assert.deepEqual(page.actions, ["Watch the tour", "Start for free", "Issue"]);
+  assert.equal(page.mainAction, "Start for free");
+  assert.equal(page.intro, "Trusted by banks in many countries around the world");
+  const { quick } = websitePrompts({ ...page, colors: ["#ffffff", "#0a0b0c"] });
+  assert.match(quick, /in the spirit of “Plan your week” and an obvious button for “Start for free”/);
+  assert.match(quick, /sections for “Boards”/);
+  assert.match(quick, /colors around #0a0b0c\./);
+});
+
 test("leaves out what a visitor can't see", () => {
   const { quick, brief } = websitePrompts(facts);
   for (const text of [quick, brief]) {

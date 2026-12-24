@@ -68,3 +68,10 @@ export function joinWords(words: string[]): string {
 export function sentence(text: string): string {
   return /[.!?…]["”’)]?$/.test(text) ? text : `${text}.`;
 }
+
+/** The first sentence, without its full stop, for use as a short label. */
+export function firstSentence(text: string): string {
+  const end = /[.!?](?=\s+\p{Lu})/u.exec(text);
+  const start = end && end.index >= 5 ? text.slice(0, end.index + 1) : text;
+  return start.replace(/(?<!\.)\.$/, "");
+}

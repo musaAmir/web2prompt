@@ -5,7 +5,7 @@
  * people who want the result closer to the original.
  */
 import type { RepoFacts } from "./github-client.ts";
-import { clean, joinWords, sentence, unique } from "./text.ts";
+import { clean, firstSentence, joinWords, sentence, unique } from "./text.ts";
 import type { PageForm, WebsiteFacts } from "./website-facts.ts";
 
 export interface Prompts {
@@ -35,6 +35,10 @@ function formLine(form: PageForm): string {
 const isSearch = (form: PageForm) =>
   form.fields.length === 1 && /^(?:search|sök|suche|rechercher|buscar)|^q$/i.test(form.fields[0]);
 
+function colorName(hex: string): string {
+  return hex === "#ffffff" ? "white" : hex === "#000000" ? "black" : hex;
+}
+
 export function websiteName(facts: WebsiteFacts): string {
   const host = new URL(facts.url).hostname.replace(/^www\./, "");
   return facts.siteName === host ? host : `${clean(facts.siteName, 60)} (${host})`;
@@ -44,11 +48,16 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
   const name = websiteName(facts);
   const isHome = new URL(facts.url).pathname === "/";
   const about = facts.description || facts.intro || facts.title;
-  const headings = facts.sections.map((s) => flat(clean(s.heading, 60))).filter(Boolean);
+  const headings = facts.sections
+    .map((s) => flat(clean(firstSentence(s.heading), 60)))
+    .filter(Boolean);
   const search = facts.forms.find(isSearch);
   const forms = facts.forms.filter((form) => form !== search);
+  // Nearly every page uses black and white, so they only count on their own.
+  const tinted = facts.colors.filter((color) => color === colorName(color));
+  const lookColors = tinted.length > 0 ? tinted : facts.colors;
   const look = [
-    facts.colors.length > 0 ? `colors around ${joinWords(facts.colors.slice(0, 4))}` : "",
+    lookColors.length > 0 ? `colors around ${joinWords(lookColors.slice(0, 4).map(colorName))}` : "",
     facts.fonts.length > 0 ? `the ${facts.fonts[0]} font or something close to it` : "",
   ].filter(Boolean);
 
@@ -58,9 +67,9 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
       : `Build me a web page like ${facts.url}.`,
     about ? `The original describes itself like this: ${quoted(sentence(flat(clean(about, 220))))}` : "",
     facts.headline
-      ? `It should open with a clear headline in the spirit of ${quoted(flat(clean(facts.headline, 100)))}${
-          facts.actions.length > 0
-            ? ` and an obvious button for ${quoted(flat(facts.actions[0]))}`
+      ? `It should open with a clear headline in the spirit of ${quoted(flat(clean(firstSentence(facts.headline), 100)))}${
+          facts.mainAction
+            ? ` and an obvious button for ${quoted(flat(facts.mainAction))}`
             : ""
         }.`
       : "",
@@ -141,7 +150,7 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
       "Look",
       bullets(
         [
-          facts.colors.length > 0 ? `Colors used most: ${facts.colors.join(", ")}` : "",
+          facts.colors.length > 0 ? `Colors used most: ${facts.colors.map(colorName).join(", ")}` : "",
           facts.fonts.length > 0 ? `Fonts: ${facts.fonts.join(", ")}` : "",
           media.length > 0 ? `The page shows ${joinWords(media)}` : "",
         ].filter(Boolean)

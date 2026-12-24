@@ -26,6 +26,8 @@ export interface WebsiteFacts {
   navigation: string[];
   footer: string[];
   actions: string[];
+  /** The button that visitors are most meant to press. */
+  mainAction: string;
   forms: PageForm[];
   images: number;
   videos: number;
@@ -76,6 +78,8 @@ const VOID = new Set([
 const NOT_SHOWN = new Set([
   "script", "style", "template", "noscript", "svg", "math", "iframe", "object",
   "canvas", "textarea", "select", "datalist",
+  // Footnote numbers would read as part of the word before them.
+  "sup",
 ]);
 const BLOCKS = new Set([
   "address", "article", "aside", "blockquote", "div", "dl", "fieldset",
@@ -102,6 +106,12 @@ const HIDDEN_CLASS =
   /(?:^|\s)(?:sr-only|visually-hidden|visuallyhidden|screen-reader-text|skip-link|skip-to-content)(?:\s|$)/i;
 const COOKIE_BANNER = /cookie|consent|onetrust|gdpr/i;
 const BUTTON_CLASS = /(?:^|[\s_-])(?:btn|button|cta)(?:$|[\s_-])/i;
+
+/** Buttons that steer the page itself, such as slides and menus. */
+const PAGE_CONTROL =
+  /^(?:previous|prev|next|close|open|menu|play|pause|mute|unmute|toggle|show|hide|scroll|skip|slide|go to slide|föregående|nästa|stäng|öppna|meny|visa|dölj)(?:\s|$)/i;
+const CALL_TO_ACTION =
+  /^(?:get|start|try|sign up|create|book|buy|order|shop|download|join|subscribe|request|donate|kom igång|starta|prova|testa|skapa|boka|köp|beställ|ladda|gå med|bli)(?:\s|$)/i;
 
 const TECHNOLOGY: Array<[RegExp, string]> = [
   [/\/_next\/static\//, "Next.js"],
@@ -150,7 +160,8 @@ export function readHtml(
   const labels = new Map<string, string>();
   const navigation: string[] = [];
   const footer: string[] = [];
-  const actions: string[] = [];
+  const linkActions: string[] = [];
+  const buttonActions: string[] = [];
   const technology = new Set<string>();
   const stylesheets: string[] = [];
   const forms: FormDraft[] = [];
@@ -186,10 +197,17 @@ export function readHtml(
     while (stack.length > index) closeTop();
   };
 
-  const addAction = (text: string, inChrome: boolean) => {
-    if (!text || text.length > 60) return;
+  const addAction = (text: string, inChrome: boolean, isLink = false) => {
+    if (text.length > 60 || !/\p{L}{2}/u.test(text) || PAGE_CONTROL.test(text)) return;
+    const actions = isLink ? linkActions : buttonActions;
     if (actions.length < MAX_LINKS) actions.push(text);
     if (!inChrome && block().actions.length < 6) block().actions.push(text);
+  };
+
+  const leadsHome = (href: string) => {
+    if (href.startsWith("#") || !URL.canParse(href, url)) return false;
+    const target = new URL(href, url);
+    return target.origin === new URL(url).origin && target.pathname === "/" && !target.hash;
   };
 
   /** What to do with the text of an element once it ends. */
@@ -225,9 +243,11 @@ export function readHtml(
     if (name === "a" && attrs.has("href")) {
       return (text) => {
         if (!text || text.length > 60) return;
-        if (place.nav && navigation.length < MAX_LINKS) navigation.push(text);
+        // The logo links home, and its text is the site's name.
+        if (place.nav && leadsHome(attrs.get("href")!) && !/^(?:home|hem|start)$/i.test(text)) return;
+        if (place.nav && text.length <= 40 && navigation.length < MAX_LINKS) navigation.push(text);
         else if (place.footer && footer.length < MAX_LINKS) footer.push(text);
-        else if (BUTTON_CLASS.test(attrs.get("class") ?? "")) addAction(text, false);
+        else if (BUTTON_CLASS.test(attrs.get("class") ?? "")) addAction(text, false, true);
       };
     }
     if ((name === "p" || name === "blockquote") && !inChrome) {
@@ -287,8 +307,12 @@ export function readHtml(
     }
   };
 
+  let afterClose = false;
+  let betweenSiblings = false;
   for (const token of tokenizeHtml(html)) {
     if (token.type === "text") {
+      const joined = betweenSiblings;
+      afterClose = betweenSiblings = false;
       const parent = top();
       if (parent?.name === "style") {
         if (inlineCss.length < 400_000) inlineCss += `${token.text}\n`;
@@ -302,6 +326,11 @@ export function readHtml(
       textLength += token.text.trim().length;
       for (const element of stack) {
         if (element.collect && element.buffer.length < TEXT_LIMIT * 4) {
+          // "<b>Pricing</b><i>See plans</i>" is styled apart but has no space.
+          const edge = joined ? /[\p{Ll}\d.!?]$/u : /\p{Ll}[.!?]$/u;
+          if (/^\p{Lu}/u.test(token.text) && edge.test(element.buffer.slice(-2))) {
+            element.buffer += " ";
+          }
           element.buffer += token.text.slice(0, TEXT_LIMIT * 4);
         }
       }
@@ -309,11 +338,13 @@ export function readHtml(
     }
 
     if (token.type === "close") {
+      afterClose = true;
       const index = stack.findLastIndex((element) => element.name === token.name);
       if (index !== -1) closeUntil(index);
       continue;
     }
 
+    betweenSiblings ||= afterClose;
     const { name, attrs, closed } = token;
     if (BLOCKS.has(name)) {
       const open = stack.findLastIndex((element) => element.name === "p");
@@ -413,6 +444,7 @@ export function readHtml(
   const headlineIndex = blocks.findIndex((b) => b.level === 1);
   const opening = headlineIndex === -1 ? blocks[0] : blocks[headlineIndex];
   const host = new URL(url).hostname.replace(/^www\./, "");
+  const actions = unique([...linkActions, ...buttonActions], 8);
   const title = pageTitle || first("og:title", "twitter:title");
 
   return {
@@ -429,7 +461,10 @@ export function readHtml(
       sections: groupSections(blocks, headlineIndex),
       navigation: unique(navigation, 14),
       footer: unique(footer, 14),
-      actions: unique([...opening.actions, ...blocks[0].actions, ...actions], 8),
+      actions,
+      mainAction:
+        [...linkActions, ...buttonActions].find((text) => CALL_TO_ACTION.test(text)) ??
+        linkActions[0] ?? "",
       forms: [...forms, looseFields]
         .map((form) => finishForm(form, labels))
         .filter((form) => form.fields.length > 0)
@@ -473,11 +508,14 @@ function groupSections(blocks: Block[], headlineIndex: number): PageSection[] {
       });
     }
   }
-  return sections.slice(0, 14).map((section) => ({
-    ...section,
-    items: unique(section.items, 8),
-    actions: unique(section.actions, 4),
-  }));
+  return sections.slice(0, 14).map((section) => {
+    const items = unique(section.items, 8);
+    return {
+      ...section,
+      items,
+      actions: unique(section.actions.filter((action) => !items.includes(action)), 4),
+    };
+  });
 }
 
 const GENERIC_FONTS =
@@ -521,7 +559,8 @@ export function readCss(css: string): { colors: string[]; fonts: string[] } {
       .replace(/!important|["'\\]/gi, "")
       .trim()
       .replace(/^__(.+?)_[0-9a-f]{6}$/i, "$1")
-      .replace(/_/g, " ");
+      .replace(/_/g, " ")
+      .replace(/[ -](?:var|variable|vf)$/i, "");
     if (!family || GENERIC_FONTS.test(family) || ICON_FONTS.test(family)) continue;
     if (/^[\w .+-]{2,40}$/.test(family)) add(fonts, family);
   }
