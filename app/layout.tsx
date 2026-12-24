@@ -13,9 +13,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Web2Prompt",
+  metadataBase: new URL("https://web2prompt.vercel.app"),
+  title: { default: "Web2Prompt", template: "%s | Web2Prompt" },
   description:
-    "Turn any repository or website into a plain-language coding agent prompt.",
+    "Turn any website or public GitHub repo into a plain-language prompt for a coding agent.",
+  openGraph: {
+    title: "Web2Prompt",
+    description:
+      "Turn any website or public GitHub repo into a plain-language prompt for a coding agent.",
+    siteName: "Web2Prompt",
+    type: "website",
+  },
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
   },
