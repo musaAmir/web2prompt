@@ -164,5 +164,9 @@ export function pickPages(links: PageLink[], start: string, max: number): Picked
     .sort((a, b) => b.score - a.score)
     .filter(({ kind }) => !kinds.has(kind) && kinds.add(kind))
     .slice(0, max)
-    .map(({ url, label, guessed }) => ({ url, label, guessed }));
+    .map(({ url, label, guessed }) => ({
+      url,
+      label: label.charAt(0).toUpperCase() + label.slice(1),
+      guessed,
+    }));
 }

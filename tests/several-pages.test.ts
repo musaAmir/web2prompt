@@ -28,7 +28,7 @@ test("picks one page of each telling kind, best first", () => {
 test("names a page by its shortest clear link, not by a sentence", () => {
   assert.deepEqual(
     picked([
-      ...links("menu", ["/pricing", "Want an account? Sign up free"], ["/pricing", "Pricing & trial"]),
+      ...links("menu", ["/pricing", "Want an account? Sign up free"], ["/pricing", "pricing & trial"]),
       ...links("content", ["/how-it-works", "Read more"]),
     ]),
     [["/pricing", "Pricing & trial"], ["/how-it-works", "How it works"]]
