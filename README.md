@@ -38,6 +38,9 @@ pnpm build
 
 1. `lib/parse-input.ts` decides whether the address is a repository or a website.
 2. `lib/read-website.ts` or `lib/github-client.ts` collects the facts.
+   For a site's first page, `lib/pick-pages.ts` also chooses up to four other
+   pages, such as pricing and about, and `lib/robots.ts` checks that the site
+   allows it. A page inside a site is read alone.
 3. `lib/build-prompt.ts` writes both texts from those facts.
 4. `lib/openrouter.ts` rewrites the quick prompt when a key is set.
 

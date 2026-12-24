@@ -6,6 +6,8 @@
  */
 import type { RepoFacts } from "./github-client.ts";
 import { clean, firstSentence, joinWords, sentence, unique } from "./text.ts";
+import { isHomePage } from "./pick-pages.ts";
+import type { Site, SitePage } from "./read-website.ts";
 import type { PageForm, WebsiteFacts } from "./website-facts.ts";
 
 export interface Prompts {
@@ -44,9 +46,44 @@ export function websiteName(facts: WebsiteFacts): string {
   return facts.siteName === host ? host : `${clean(facts.siteName, 60)} (${host})`;
 }
 
-export function websitePrompts(facts: WebsiteFacts): Prompts {
+const headingKey = (heading: string) => heading.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Leaves out headings that every page repeats, like a closing sign-up box. */
+function ownHeadings(page: SitePage, site: Site): string[] {
+  const elsewhere = new Set(
+    [site.start, ...site.pages.filter((other) => other !== page).map(({ facts }) => facts)]
+      .flatMap((facts) => facts.sections.map((s) => headingKey(s.heading)))
+  );
+  return page.facts.sections
+    .filter((s) => !elsewhere.has(headingKey(s.heading)))
+    .slice(0, 8)
+    .map((s) => flat(clean(s.heading, 80)));
+}
+
+function pageBrief(page: SitePage, site: Site): string {
+  const { facts, label, url } = page;
+  const headings = ownHeadings(page, site);
+  const known = new Set(site.start.forms.map((form) => form.fields.join()));
+  const forms = facts.forms.filter((form) => !isSearch(form) && !known.has(form.fields.join()));
+  const about = facts.intro || facts.description;
+  return join([
+    `### ${flat(label).replace(/\*/g, "")}`,
+    bullets(
+      [
+        `Address: ${new URL(url).pathname}`,
+        facts.headline ? `Headline: ${quoted(flat(facts.headline))}` : "",
+        about ? `Says: ${quoted(flat(clean(about, 220)))}` : "",
+        headings.length > 0 ? `Sections: ${headings.map(quoted).join(", ")}` : "",
+        ...forms.slice(0, 2).map((form) => `Form: ${formLine(form)}`),
+      ].filter(Boolean)
+    ),
+  ]);
+}
+
+export function websitePrompts(site: Site): Prompts {
+  const { start: facts, pages } = site;
   const name = websiteName(facts);
-  const isHome = new URL(facts.url).pathname === "/";
+  const isHome = isHomePage(facts.url);
   const about = facts.description || facts.intro || facts.title;
   const headings = facts.sections
     .map((s) => flat(clean(firstSentence(s.heading), 60)))
@@ -78,6 +115,9 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
       : "",
     facts.navigation.length > 0
       ? `Put a menu at the top with ${joinWords(facts.navigation.slice(0, 5).map((n) => quoted(flat(n))))}.`
+      : "",
+    pages.length > 0
+      ? `Besides the first page, make ${pages.length === 1 ? "a page" : "pages"} for ${joinWords(pages.map((p) => quoted(flat(p.label))))}.`
       : "",
     forms.length > 0
       ? `Include a working form that asks for ${joinWords(forms[0].fields.slice(0, 4).map((f) => quoted(flat(f))))}.`
@@ -131,7 +171,11 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
         ].filter(Boolean)
       )
     ),
-    section("Sections, in order", sections.join("\n")),
+    section(
+      pages.length > 0 ? "Sections on the first page, in order" : "Sections, in order",
+      sections.join("\n")
+    ),
+    section("Other pages", pages.map((page) => pageBrief(page, site)).join("\n\n")),
     section(
       "Menu and footer",
       bullets(
@@ -145,7 +189,7 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
         ].filter(Boolean)
       )
     ),
-    section("Forms", bullets(facts.forms.map(formLine))),
+    section(pages.length > 0 ? "Forms on the first page" : "Forms", bullets(facts.forms.map(formLine))),
     section(
       "Look",
       bullets(
@@ -178,6 +222,7 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
           facts.sections.length > 0
             ? "Every section above is there, in that order."
             : "The page does the job described above.",
+          pages.length > 0 ? "Every page under “Other pages” is there, and links lead to it." : "",
           forms.length > 0 ? "The form checks what people type and confirms when it is sent." : "",
           "It reads well at 375 and at 1280 pixels wide.",
           "It builds and runs with no errors.",

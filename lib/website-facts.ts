@@ -1,5 +1,6 @@
 /** Reads what a web page is made of from its HTML and CSS. */
 import { tokenizeHtml } from "./html-tokens.ts";
+import type { PageLink } from "./pick-pages.ts";
 import { clean, decodeEntities, unique } from "./text.ts";
 
 export interface PageSection {
@@ -98,6 +99,7 @@ const AUTO_CLOSE: Record<string, { closes: string[]; within: string[] }> = {
 const MAX_DEPTH = 256;
 const MAX_BLOCKS = 80;
 const MAX_LINKS = 60;
+const MAX_PAGE_LINKS = 300;
 const TEXT_LIMIT = 600;
 
 const HIDDEN_STYLE =
@@ -149,6 +151,8 @@ export interface HtmlReading {
   stylesheets: string[];
   /** CSS that was written into the page itself. */
   inlineCss: string;
+  /** Links that a visitor can see, with the address they lead to. */
+  links: PageLink[];
 }
 
 export function readHtml(
@@ -164,6 +168,7 @@ export function readHtml(
   const buttonActions: string[] = [];
   const technology = new Set<string>();
   const stylesheets: string[] = [];
+  const links: PageLink[] = [];
   const forms: FormDraft[] = [];
   const looseFields: FormDraft = { fields: [], submit: "" };
   const blocks: Block[] = [{ level: 0, heading: "", text: "", items: [], actions: [] }];
@@ -241,7 +246,15 @@ export function readHtml(
       };
     }
     if (name === "a" && attrs.has("href")) {
+      const href = decodeEntities(attrs.get("href")!).trim();
       return (text) => {
+        if (links.length < MAX_PAGE_LINKS && href && URL.canParse(href, base)) {
+          links.push({
+            url: new URL(href, base).href,
+            text: clean(text, 60),
+            place: place.nav ? "menu" : place.footer ? "footer" : "content",
+          });
+        }
         if (!text || text.length > 60) return;
         // The logo links home, and its text is the site's name.
         if (place.nav && leadsHome(attrs.get("href")!) && !/^(?:home|hem|start)$/i.test(text)) return;
@@ -283,6 +296,8 @@ export function readHtml(
         return;
       }
     }
+    // A lone switch, like "Billed yearly", changes the page and asks nothing.
+    if (!inForm && /^(?:checkbox|radio|range)$/.test(type)) return;
     const form = inForm ?? looseFields;
     if (form.fields.length >= 20) return;
     const wrapper = stack.findLast((element) => element.name === "label") ?? null;
@@ -451,6 +466,7 @@ export function readHtml(
   return {
     stylesheets,
     inlineCss,
+    links,
     facts: {
       url,
       title,

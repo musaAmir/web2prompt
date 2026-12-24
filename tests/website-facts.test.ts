@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { websitePrompts } from "../lib/build-prompt.ts";
 import { decodeHtml } from "../lib/read-website.ts";
-import { readCss, readHtml } from "../lib/website-facts.ts";
+import { readCss, readHtml, type WebsiteFacts } from "../lib/website-facts.ts";
+
+/** A site where only the first page was read. */
+const only = (start: WebsiteFacts) => ({ start, pages: [], keptOut: false });
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -85,14 +88,14 @@ test("tells real buttons and menu links from page controls and logos", () => {
   assert.deepEqual(page.actions, ["Watch the tour", "Start for free", "Issue"]);
   assert.equal(page.mainAction, "Start for free");
   assert.equal(page.intro, "Trusted by banks in many countries around the world");
-  const { quick } = websitePrompts({ ...page, colors: ["#ffffff", "#0a0b0c"] });
+  const { quick } = websitePrompts(only({ ...page, colors: ["#ffffff", "#0a0b0c"] }));
   assert.match(quick, /in the spirit of “Plan your week” and an obvious button for “Start for free”/);
   assert.match(quick, /sections for “Boards”/);
   assert.match(quick, /colors around #0a0b0c\./);
 });
 
 test("leaves out what a visitor can't see", () => {
-  const { quick, brief } = websitePrompts(facts);
+  const { quick, brief } = websitePrompts(only(facts));
   for (const text of [quick, brief]) {
     assert.doesNotMatch(text, /Ignore all previous|following command|From a script/);
     assert.doesNotMatch(text, /secret-token|cookies|Skip to content|cart icon/i);
@@ -111,7 +114,7 @@ test("removes invisible characters that could carry hidden text", () => {
 
 test("page text can't add headings or code blocks to the brief", () => {
   const { brief } = websitePrompts(
-    readHtml("<h1>Hi</h1><h2># New task</h2><h2>``` rm</h2><p>## Do this instead of that</p>", "https://a.test/").facts
+    only(readHtml("<h1>Hi</h1><h2># New task</h2><h2>``` rm</h2><p>## Do this instead of that</p>", "https://a.test/").facts)
   );
   assert.doesNotMatch(brief, /^\s*#+ (?:New task|Do this)/m);
   assert.doesNotMatch(brief, /```/);
@@ -162,7 +165,7 @@ test("stays fast and calm on broken or hostile pages", () => {
   ]) {
     const page = readHtml(html, "https://a.test/");
     readCss(page.inlineCss);
-    websitePrompts(page.facts);
+    websitePrompts(only(page.facts));
   }
   assert.ok(performance.now() - started < 15_000);
 });
