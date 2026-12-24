@@ -1,100 +1,121 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseGitHubRepoInput } from "@/lib/parse-github-repo";
+import type { PromptResult } from "@/lib/generate";
+import { parseInput, sharePath } from "@/lib/parse-input";
 
 const EXAMPLES = [
-  { label: "Next.js", url: "https://github.com/vercel/next.js" },
-  { label: "Shadcn", url: "https://github.com/shadcn-ui/ui" },
-  { label: "React", url: "https://github.com/facebook/react" },
-  { label: "Supabase", url: "https://github.com/supabase/supabase" },
+  { label: "stripe.com", input: "https://stripe.com" },
+  { label: "linear.app", input: "https://linear.app" },
+  { label: "shadcn-ui/ui", input: "shadcn-ui/ui" },
+  { label: "excalidraw/excalidraw", input: "excalidraw/excalidraw" },
 ] as const;
 
-type ReversePromptHomeProps = {
-  initialRepoInput?: string;
-  autoSubmit?: boolean;
+const VERSIONS = [
+  { id: "quick", label: "Quick prompt" },
+  { id: "brief", label: "Full brief" },
+] as const;
+
+type Version = (typeof VERSIONS)[number]["id"];
+
+const FOCUS_RING =
+  "focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-blue-700";
+
+type PromptHomeProps = {
+  /** From a shared link; the prompt is made as soon as the page opens. */
+  sharedInput?: string;
 };
 
-export function ReversePromptHome({
-  initialRepoInput = "",
-  autoSubmit = false,
-}: ReversePromptHomeProps) {
-  const [repoUrl, setRepoUrl] = useState(initialRepoInput);
+export function PromptHome({ sharedInput = "" }: PromptHomeProps) {
+  const [input, setInput] = useState(sharedInput);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [result, setResult] = useState<PromptResult | null>(null);
+  const [version, setVersion] = useState<Version>("quick");
   const [copied, setCopied] = useState(false);
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  const autoSubmitStartedRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  const sharedStartedRef = useRef(false);
 
-  const runReversePrompt = useCallback(async (input: string) => {
+  const makePrompt = useCallback(async (text: string) => {
+    requestRef.current?.abort();
     setError(null);
-    setPrompt("");
+    setResult(null);
     setCopied(false);
+
+    const parsed = parseInput(text);
+    if (!parsed.ok) {
+      setLoading(false);
+      setError(parsed.error);
+      return;
+    }
+
+    const controller = new AbortController();
+    requestRef.current = controller;
     setLoading(true);
     try {
       const res = await fetch("/api/reverse-prompt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoUrl: input }),
+        body: JSON.stringify({ input: text }),
+        signal: controller.signal,
       });
-      const data = (await res.json()) as { prompt?: string; error?: string };
-      if (!res.ok) {
-        setError(data.error ?? `Request failed (${res.status})`);
+      // A timeout or a proxy answers with a page instead of JSON.
+      const data = (await res.json().catch(() => null)) as
+        | (Partial<PromptResult> & { error?: string })
+        | null;
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data?.quick) {
+        setError(data?.error ?? "That took too long or went wrong. Try again in a moment.");
         return;
       }
-      if (typeof data.prompt === "string") {
-        setPrompt(data.prompt);
-        const parsed = parseGitHubRepoInput(input);
-        if (parsed && typeof window !== "undefined") {
-          window.history.replaceState(
-            null,
-            "",
-            `/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`
-          );
-        }
-      } else {
-        setError("No prompt in response.");
+      setResult(data as PromptResult);
+      window.history.replaceState(null, "", sharePath(parsed.input));
+    } catch {
+      if (!controller.signal.aborted) {
+        setError("We couldn't reach Web2Prompt. Check your connection and try again.");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed");
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) setLoading(false);
     }
   }, []);
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    void runReversePrompt(repoUrl.trim());
+    void makePrompt(input);
   }
 
   useEffect(() => {
-    if (!autoSubmit || autoSubmitStartedRef.current) return;
-    const trimmed = initialRepoInput?.trim() ?? "";
-    if (!trimmed || !parseGitHubRepoInput(trimmed)) return;
-    autoSubmitStartedRef.current = true;
-    void runReversePrompt(trimmed);
-  }, [autoSubmit, initialRepoInput, runReversePrompt]);
+    if (!sharedInput || sharedStartedRef.current) return;
+    sharedStartedRef.current = true;
+    void makePrompt(sharedInput);
+  }, [sharedInput, makePrompt]);
 
   useEffect(() => {
-    if (!prompt) return;
+    if (!result) return;
     const id = requestAnimationFrame(() => {
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       resultsRef.current?.scrollIntoView({
-        behavior: "smooth",
+        behavior: calm ? "auto" : "smooth",
         block: "start",
       });
     });
     return () => cancelAnimationFrame(id);
-  }, [prompt]);
+  }, [result]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(id);
+  }, [copied]);
 
   async function copyPrompt() {
-    if (!prompt) return;
+    if (!result) return;
     try {
-      await navigator.clipboard.writeText(prompt);
+      await navigator.clipboard.writeText(result[version]);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("Could not copy to clipboard.");
+      setError("Your browser didn't allow copying. Select the text and copy it yourself.");
     }
   }
 
@@ -110,7 +131,7 @@ export function ReversePromptHome({
             href="https://github.com/musaAmir/web2prompt"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-2 font-semibold text-zinc-900 transition-transform hover:-translate-y-0.5"
+            className="flex items-center gap-2 font-semibold text-zinc-900 transition-transform hover:-translate-y-0.5 focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-blue-700"
           >
             <svg
               className="h-5 w-5 shrink-0"
@@ -180,11 +201,10 @@ export function ReversePromptHome({
               <br />
               Prompt
             </h1>
-            <p className="mt-4 max-w-xl text-lg text-zinc-600">
-              Paste a public GitHub repo link, website URL, or{" "}
-              <span className="whitespace-nowrap">owner/repo</span>. We&apos;ll
-              turn it into one plain-language &ldquo;vibe coding&rdquo; prompt
-              you could use to build it.
+            <p className="mt-4 max-w-xl text-lg text-zinc-700">
+              Paste a website address or a public GitHub repo. You get a
+              plain-language prompt, and a fuller brief, for building something
+              like it with a coding agent.
             </p>
           </div>
 
@@ -194,16 +214,30 @@ export function ReversePromptHome({
               onSubmit={onSubmit}
               className="relative z-10 rounded-xl border-[3px] border-zinc-900 bg-[#fff4da] p-6"
             >
+              <label
+                htmlFor="address"
+                className="mb-2 block text-sm font-semibold text-zinc-900"
+              >
+                Website or GitHub repo
+              </label>
               <div className="flex flex-col gap-3 sm:flex-row">
                 <div className="relative flex-1">
                   <div className="absolute inset-0 translate-x-1 translate-y-1 rounded bg-zinc-900" />
                   <input
-                    name="repoUrl"
+                    id="address"
+                    name="address"
+                    type="text"
+                    inputMode="url"
                     autoComplete="off"
-                    className="relative z-10 w-full rounded border-[3px] border-zinc-900 bg-white px-4 py-3 text-base text-zinc-900 placeholder-zinc-500 focus:outline-none"
-                    placeholder="https://github.com/… or any website URL"
-                    value={repoUrl}
-                    onChange={(e) => setRepoUrl(e.target.value)}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className={`relative z-10 w-full rounded border-[3px] border-zinc-900 bg-white px-4 py-3 text-base text-zinc-900 placeholder-zinc-500 ${FOCUS_RING}`}
+                    placeholder="example.com or owner/repo"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "address-error" : undefined}
                     required
                   />
                 </div>
@@ -213,14 +247,14 @@ export function ReversePromptHome({
                     type="submit"
                     disabled={loading}
                     aria-busy={loading}
-                    className={`relative z-10 flex w-full items-center justify-center gap-2 rounded border-[3px] border-zinc-900 px-6 py-3 font-medium text-white transition-transform group-hover:-translate-x-px group-hover:-translate-y-px disabled:pointer-events-none ${
+                    className={`relative z-10 flex w-full items-center justify-center gap-2 rounded border-[3px] border-zinc-900 px-6 py-3 font-medium text-white transition-transform group-hover:-translate-x-px group-hover:-translate-y-px disabled:pointer-events-none ${FOCUS_RING} ${
                       loading ? "bg-[#b5120e]" : "bg-[#d31611]"
                     }`}
                   >
                     {loading ? (
                       <>
                         <svg
-                          className="h-5 w-5 shrink-0 animate-spin text-white"
+                          className="h-5 w-5 shrink-0 animate-spin text-white motion-reduce:animate-none"
                           xmlns="http://www.w3.org/2000/svg"
                           fill="none"
                           viewBox="0 0 24 24"
@@ -240,26 +274,30 @@ export function ReversePromptHome({
                             d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                           />
                         </svg>
-                        <span>Processing…</span>
+                        <span>Reading…</span>
                       </>
                     ) : (
-                      "Get Prompt"
+                      "Get prompt"
                     )}
                   </button>
                 </div>
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2">
-                <span className="w-full text-sm text-zinc-600">
-                  Try example repos:
+                <span className="w-full text-sm text-zinc-700">
+                  Or try one of these:
                 </span>
-                {EXAMPLES.map(({ label, url }) => (
-                  <div key={url} className="group relative">
+                {EXAMPLES.map(({ label, input: example }) => (
+                  <div key={example} className="group relative">
                     <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded bg-zinc-900" />
                     <button
                       type="button"
-                      onClick={() => setRepoUrl(url)}
-                      className="relative z-10 rounded border-[3px] border-zinc-900 bg-[#EBDBB7] px-3 py-1 text-sm font-medium text-zinc-900 transition-transform hover:bg-[#ffc480] group-hover:-translate-x-px group-hover:-translate-y-px"
+                      disabled={loading}
+                      onClick={() => {
+                        setInput(example);
+                        void makePrompt(example);
+                      }}
+                      className={`relative z-10 rounded border-[3px] border-zinc-900 bg-[#EBDBB7] px-3 py-1 text-sm font-medium text-zinc-900 transition-transform hover:bg-[#ffc480] group-hover:-translate-x-px group-hover:-translate-y-px disabled:pointer-events-none ${FOCUS_RING}`}
                     >
                       {label}
                     </button>
@@ -268,7 +306,11 @@ export function ReversePromptHome({
               </div>
 
               {error ? (
-                <p className="mt-3 text-sm text-red-600" role="alert">
+                <p
+                  id="address-error"
+                  className="mt-4 text-sm font-medium text-red-800"
+                  role="alert"
+                >
                   {error}
                 </p>
               ) : null}
@@ -276,31 +318,86 @@ export function ReversePromptHome({
           </div>
         </div>
 
-        {prompt ? (
+        <p className="sr-only" role="status">
+          {loading ? "Reading the page. This can take up to a minute." : ""}
+          {result ? `The prompt for ${result.name} is ready.` : ""}
+          {copied ? "Copied." : ""}
+        </p>
+
+        {result ? (
           <div
             ref={resultsRef}
-            data-results
             className="relative w-full max-w-2xl scroll-mt-24"
           >
             <div className="absolute inset-0 translate-x-2 translate-y-2 rounded-xl bg-zinc-900" />
-            <section className="relative z-10 rounded-xl border-[3px] border-zinc-900 bg-[#fafafa] p-6">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-zinc-700">
-                  Reverse engineered prompt
-                </h2>
+            <section
+              aria-labelledby="result-heading"
+              className="relative z-10 rounded-xl border-[3px] border-zinc-900 bg-[#fafafa] p-4 sm:p-6"
+            >
+              <h2
+                id="result-heading"
+                className="text-lg font-bold wrap-anywhere text-zinc-900"
+              >
+                {result.name}
+              </h2>
+              <p className="mt-1 text-sm text-zinc-700">
+                {version === "brief"
+                  ? "Everything we found, laid out for a coding agent."
+                  : result.writtenBy === "ai"
+                    ? "Written by AI from what we read. Check it before you use it."
+                    : "Put together from what we read, without AI. Edit it to fit your idea."}
+              </p>
+              {result.notes.map((note) => (
+                <p
+                  key={note}
+                  className="mt-3 rounded border-2 border-zinc-900 bg-[#fff4da] px-3 py-2 text-sm text-zinc-900"
+                >
+                  {note}
+                </p>
+              ))}
+
+              <div className="mt-4 mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div
+                  role="group"
+                  aria-label="Version"
+                  className="flex rounded border-[3px] border-zinc-900"
+                >
+                  {VERSIONS.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={version === id}
+                      onClick={() => {
+                        setVersion(id);
+                        setCopied(false);
+                      }}
+                      className={`px-3 py-1.5 text-sm font-medium ${FOCUS_RING} ${
+                        version === id
+                          ? "bg-zinc-900 text-white"
+                          : "bg-white text-zinc-900 hover:bg-[#ffc480]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <div className="group relative">
                   <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded bg-zinc-900" />
                   <button
                     type="button"
                     onClick={copyPrompt}
-                    className="relative z-10 rounded border-[3px] border-zinc-900 bg-[#ffc480] px-3 py-1.5 text-xs font-medium text-zinc-900 transition-transform group-hover:-translate-x-px group-hover:-translate-y-px"
+                    className={`relative z-10 min-w-20 rounded border-[3px] border-zinc-900 bg-[#ffc480] px-4 py-1.5 text-sm font-medium text-zinc-900 transition-transform group-hover:-translate-x-px group-hover:-translate-y-px ${FOCUS_RING}`}
                   >
-                    {copied ? "Copied!" : "Copy"}
+                    {copied ? "Copied" : "Copy"}
                   </button>
                 </div>
               </div>
-              <pre className="max-h-[min(70vh,32rem)] overflow-auto whitespace-pre-wrap rounded-lg border border-zinc-200 bg-white p-4 text-sm leading-relaxed text-zinc-800">
-                {prompt}
+              <pre
+                tabIndex={0}
+                aria-label={VERSIONS.find(({ id }) => id === version)?.label}
+                className={`max-h-[min(70vh,32rem)] overflow-auto rounded-lg border border-zinc-300 bg-white p-4 font-sans text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-zinc-900 ${FOCUS_RING}`}
+              >
+                {result[version]}
               </pre>
             </section>
           </div>

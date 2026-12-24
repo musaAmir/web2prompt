@@ -1,35 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Web2Prompt
 
-## Getting Started
+Paste a website address or a public GitHub repository. Web2Prompt reads it and
+gives you two texts for a coding agent such as Claude Code, Codex or Cursor:
 
-First, run the development server:
+- **Quick prompt:** one plain request, the way a person would write it.
+- **Full brief:** the sections, menu, forms, colors, fonts, features and tools
+  that were found, with a checklist for when it is done.
+
+Live at [web2prompt.vercel.app](https://web2prompt.vercel.app).
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [localhost:3000](http://localhost:3000). It works with no settings at all.
+`.env.example` lists the optional ones:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Setting | What it does |
+| --- | --- |
+| `OPENROUTER_API_KEY` | Lets a model write the quick prompt. Without it, or when the model fails, a template fills in the same facts. |
+| `OPENROUTER_MODEL` | Picks another OpenRouter model. |
+| `GITHUB_TOKEN` | Raises GitHub's limit from 60 to 5,000 lookups an hour. Give it read access to public repositories only. |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Check it
 
-## Learn More
+```bash
+pnpm test        # needs Node 22.18 or newer
+pnpm lint
+pnpm typecheck
+pnpm build
+```
 
-To learn more about Next.js, take a look at the following resources:
+## How it works
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. `lib/parse-input.ts` decides whether the address is a repository or a website.
+2. `lib/read-website.ts` or `lib/github-client.ts` collects the facts.
+3. `lib/build-prompt.ts` writes both texts from those facts.
+4. `lib/openrouter.ts` rewrites the quick prompt when a key is set.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Visitors choose the address, so `lib/fetch-page.ts` connects only to public
+addresses on the standard ports, checks every redirect again, and limits time
+and size. Text from a page is treated as data: hidden text and invisible
+characters are left out, and quotes are marked as quotes.
 
-## Deploy on Vercel
+## Links
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme).
-
+- `/owner/repo` opens the prompt for a repository.
+- `/?url=https://example.com` opens the prompt for a website.
