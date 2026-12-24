@@ -22,6 +22,9 @@ function plain(markdown: string): string {
       .replace(/(\*\*|__|~~|`)/g, "")
       .replace(/(^|\s)[*_]([^*_\n]{1,300})[*_](?=\W|$)/g, "$1$2")
       .replace(/:[a-z0-9_+-]{2,30}:/g, " ")
+      .replace(/[\p{Extended_Pictographic}\u{fe0f}\u{1f3fb}-\u{1f3ff}]/gu, (c) =>
+        "©®™".includes(c) ? c : " "
+      )
   );
 }
 

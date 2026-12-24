@@ -189,13 +189,22 @@ export function websitePrompts(facts: WebsiteFacts): Prompts {
   return { quick, brief };
 }
 
+/** "Undo: go back up to 50 steps" is called "Undo" in the quick prompt. */
+function featureName(feature: string): string {
+  const name = /^([^:]{4,60}?)(?::| [-–—]) /.exec(feature)?.[1] ?? feature;
+  return clean(name, 90).replace(/\.$/, "");
+}
+
 export function repoPrompts(facts: RepoFacts): Prompts {
   const name = `${facts.owner}/${facts.repo}`;
   const { summary, features, headings } = facts.readmeFacts;
   const about = facts.description || summary;
   const tools = facts.stack.length > 0 ? facts.stack : facts.language ? [facts.language] : [];
   const kind = facts.isCommandLineTool ? "command line tool" : "project";
-  const shortFeatures = features.slice(0, 4).map((f) => quoted(flat(clean(f, 90))));
+  const shortFeatures = features
+    .filter((f) => !/\blicen[cs]ed?\b/i.test(f))
+    .slice(0, 4)
+    .map((f) => quoted(flat(featureName(f))));
 
   const quick = [
     `Build me a ${kind} like ${name} on GitHub.`,

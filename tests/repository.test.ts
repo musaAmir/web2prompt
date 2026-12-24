@@ -96,6 +96,15 @@ test("puts the repository's facts in the prompts", async () => {
   assert.equal(calls.filter((c) => c.url.startsWith("https://api.github.com")).length, 2);
 });
 
+test("names features briefly and leaves out emoji and the license", async () => {
+  replies["https://raw.githubusercontent.com/ann/tidy/HEAD/README.md"] = {
+    text: "# Tidy\n\n## Features\n\n- 💯 Free: MIT licensed.\n- ✍️ **Rules:** sort by name, date or size\n- ↩️ Undo everything.\n",
+  };
+  const { quick, brief } = repoPrompts(await readRepository("ann", "tidy"));
+  assert.match(quick, /care about most are “Rules” and “Undo everything”\./);
+  assert.match(brief, /“Rules: sort by name, date or size”/);
+});
+
 test("never shows a private repository that the token can see", async () => {
   process.env.GITHUB_TOKEN = "token";
   (replies["https://api.github.com/repos/ann/tidy"].json as { private: boolean }).private = true;

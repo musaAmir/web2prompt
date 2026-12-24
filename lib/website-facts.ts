@@ -245,6 +245,7 @@ export function readHtml(
         if (!text || text.length > 60) return;
         // The logo links home, and its text is the site's name.
         if (place.nav && leadsHome(attrs.get("href")!) && !/^(?:home|hem|start)$/i.test(text)) return;
+        if (/^(?:navigate|go|back) to\b/i.test(text)) return;
         if (place.nav && text.length <= 40 && navigation.length < MAX_LINKS) navigation.push(text);
         else if (place.footer && footer.length < MAX_LINKS) footer.push(text);
         else if (BUTTON_CLASS.test(attrs.get("class") ?? "")) addAction(text, false, true);
