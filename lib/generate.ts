@@ -4,6 +4,7 @@ import { UserFacingError } from "./errors.ts";
 import { readRepository } from "./github-client.ts";
 import { writeWithModel } from "./openrouter.ts";
 import type { ParsedInput } from "./parse-input.ts";
+import { isHomePage } from "./pick-pages.ts";
 import { readWebsite } from "./read-website.ts";
 
 export interface PromptResult extends Prompts {
@@ -12,6 +13,8 @@ export interface PromptResult extends Prompts {
   name: string;
   /** Who wrote `quick`: a model, or the template that fills in the facts. */
   writtenBy: "ai" | "template";
+  /** The pages of a website that were read, the pasted one first. */
+  pages: Array<{ url: string; label: string }>;
   /** Things the visitor should know about this result. */
   notes: string[];
 }
@@ -50,6 +53,7 @@ async function fromRepository(owner: string, repo: string): Promise<PromptResult
   return {
     kind: "repo",
     name: `${facts.owner}/${facts.repo}`,
+    pages: [],
     quick: written ?? prompts.quick,
     brief: prompts.brief,
     writtenBy: written ? "ai" : "template",
@@ -58,18 +62,25 @@ async function fromRepository(owner: string, repo: string): Promise<PromptResult
 }
 
 async function fromWebsite(url: string, schemeGuessed: boolean): Promise<PromptResult> {
-  const facts = await readWebsite(url, schemeGuessed);
+  const site = await readWebsite(url, schemeGuessed);
+  const facts = site.start;
   if (!facts.title && !facts.description && !facts.headline && facts.sections.length === 0) {
     throw new UserFacingError(
       "We opened that page but found no title, description or headings to work from. It may only show its content inside a browser.",
       422
     );
   }
-  const prompts = websitePrompts(facts);
+  const prompts = websitePrompts(site);
   const written = await writeWithModel(prompts.brief);
   const notes: string[] = [];
   if (facts.needsScripts) {
     notes.push("This page draws most of its content in the browser, so we could only read part of it. Add what's missing yourself.");
+  }
+  if (site.keptOut) {
+    notes.push("This site asks automatic readers to stay off its other pages, so we read only this one.");
+  }
+  if (!isHomePage(facts.url)) {
+    notes.push("We read just this page. Paste the site's first page to cover more of it.");
   }
   if (facts.truncated) {
     notes.push("This page is very long, so we read only the first part.");
@@ -77,6 +88,10 @@ async function fromWebsite(url: string, schemeGuessed: boolean): Promise<PromptR
   return {
     kind: "website",
     name: websiteName(facts),
+    pages: [
+      { url: facts.url, label: isHomePage(facts.url) ? "First page" : "This page" },
+      ...site.pages.map((page) => ({ url: page.url, label: page.label })),
+    ],
     quick: written ?? prompts.quick,
     brief: prompts.brief,
     writtenBy: written ? "ai" : "template",

@@ -4,10 +4,11 @@ import { removeInvisible } from "./text.ts";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "google/gemini-2.5-pro";
-const TIMEOUT_MS = 40_000;
+/** Reading a slow site can take 20 seconds of the 60 that a request gets. */
+const TIMEOUT_MS = 35_000;
 /** Room for a thinking model to think; the answer itself is short. */
 const MAX_TOKENS = 4_000;
-const MAX_SOURCE_CHARS = 14_000;
+const MAX_SOURCE_CHARS = 20_000;
 const MAX_ANSWER_CHARS = 4_000;
 
 export function hasModel(): boolean {

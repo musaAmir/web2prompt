@@ -347,6 +347,30 @@ export function PromptHome({ sharedInput = "" }: PromptHomeProps) {
                     ? "Written by AI from what we read. Check it before you use it."
                     : "Put together from what we read, without AI. Edit it to fit your idea."}
               </p>
+              {result.pages?.length > 1 ? (
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+                  <h3 id="pages-heading" className="font-semibold text-zinc-900">
+                    {result.pages.length} pages read:
+                  </h3>
+                  <ul
+                    aria-labelledby="pages-heading"
+                    className="flex flex-wrap gap-x-3 gap-y-1"
+                  >
+                    {result.pages.map(({ url, label }) => (
+                      <li key={url}>
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer nofollow"
+                          className={`text-zinc-900 underline underline-offset-2 wrap-anywhere hover:text-[#b5120e] ${FOCUS_RING}`}
+                        >
+                          {label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {result.notes.map((note) => (
                 <p
                   key={note}
